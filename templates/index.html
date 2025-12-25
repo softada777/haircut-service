@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Парикмахерская - Управление заявками</title>
+    <link rel="stylesheet" href="/static/style.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1><i class="fas fa-cut"></i> Парикмахерская "СВАГА"</h1>
+            <p class="subtitle">Система управления заявками</p>
+        </header>
+
+        <main>
+            <div class="appointment-form">
+                <h2><i class="fas fa-plus-circle"></i> Новая заявка</h2>
+                <form id="appointmentForm">
+                    <div class="form-group">
+                        <label for="clientName"><i class="fas fa-user"></i> Имя клиента:</label>
+                        <input type="text" id="clientName" required minlength="2">
+                    </div>
+
+                    <div class="form-group">
+                        <label for="serviceType"><i class="fas fa-scissors"></i> Услуга:</label>
+                        <select id="serviceType" required>
+                            <option value="">Выберите услугу</option>
+                            <option value="Мужская стрижка">Мужская стрижка</option>
+                            <option value="Женская стрижка">Женская стрижка</option>
+                            <option value="Стрижка и укладка">Стрижка и укладка</option>
+                            <option value="Окрашивание">Окрашивание</option>
+                            <option value="Мелирование">Мелирование</option>
+                            <option value="Уход за волосами">Уход за волосами</option>
+                            <option value="Бритье">Бритье</option>
+                            <option value="Детская стрижка">Детская стрижка</option>
+                        </select>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="phone"><i class="fas fa-phone"></i> Телефон:</label>
+                        <input type="tel" id="phone" required pattern="[\+0-9\s\-\(\)]+" placeholder="+7 (XXX) XXX-XX-XX">
+                    </div>
+
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="appointmentDate"><i class="fas fa-calendar-alt"></i> Дата:</label>
+                            <input type="date" id="appointmentDate" required>
+                        </div>
+
+                        <div class="form-group">
+                            <label for="appointmentTime"><i class="fas fa-clock"></i> Время:</label>
+                            <input type="time" id="appointmentTime" required>
+                        </div>
+                    </div>
+
+                    <button type="submit" class="btn btn-primary">
+                        <i class="fas fa-save"></i> Создать заявку
+                    </button>
+                </form>
+            </div>
+
+            <div class="appointments-list">
+                <h2><i class="fas fa-list"></i> Список заявок</h2>
+                <div class="filters">
+                    <input type="date" id="filterDate" onchange="filterAppointments()">
+                    <button onclick="clearFilter()" class="btn btn-secondary">
+                        <i class="fas fa-times"></i> Сбросить фильтр
+                    </button>
+                </div>
+                <div id="appointmentsContainer">
+                    <div class="loading">
+                        <i class="fas fa-spinner fa-spin"></i> Загрузка заявок...
+                    </div>
+                </div>
+            </div>
+
+            <div id="rescheduleModal" class="modal">
+                <div class="modal-content">
+                    <h2><i class="fas fa-calendar-plus"></i> Перенести заявку</h2>
+                    <p>Выбранная заявка: <span id="selectedAppointmentInfo"></span></p>
+                    <div class="form-group">
+                        <label for="newDate"><i class="fas fa-calendar-day"></i> Новая дата:</label>
+                        <input type="date" id="newDate" required>
+                    </div>
+                    <div class="modal-actions">
+                        <button onclick="confirmReschedule()" class="btn btn-primary">
+                            <i class="fas fa-check"></i> Перенести
+                        </button>
+                        <button onclick="closeModal()" class="btn btn-secondary">
+                            <i class="fas fa-times"></i> Отмена
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </main>
+
+        <footer>
+            <p>Гилумханова Адиля студентка 2 курса | Парикмахерская "СВАГА" &copy; 2025</p>
+        </footer>
+    </div>
+
+    <script>
+        let appointments = [];
+        let selectedAppointmentId = null;
+
+        // Загрузка заявок при запуске
+        document.addEventListener('DOMContentLoaded', function() {
+            loadAppointments();
+
+            // Установка минимальной даты на сегодня
+            const today = new Date().toISOString().split('T')[0];
+            document.getElementById('appointmentDate').min = today;
+            document.getElementById('newDate').min = today;
+            document.getElementById('appointmentDate').value = today;
+
+            // Установка времени на ближайший час
+            const nextHour = new Date();
+            nextHour.setHours(nextHour.getHours() + 1);
+            nextHour.setMinutes(0);
+            document.getElementById('appointmentTime').value =
+                nextHour.getHours().toString().padStart(2, '0') + ':00';
+        });
+
+        // Загрузка всех заявок
+        async function loadAppointments() {
+            try {
+                const response = await fetch('/api/appointments');
+                appointments = await response.json();
+                displayAppointments(appointments);
+            } catch (error) {
+                console.error('Ошибка при загрузке заявок:', error);
+                showMessage('Ошибка при загрузке заявок', 'error');
+            }
+        }
+
+        // Отображение заявок
+        function displayAppointments(appointmentsToShow) {
+            const container = document.getElementById('appointmentsContainer');
+
+            if (appointmentsToShow.length === 0) {
+                container.innerHTML = '<div class="empty-state">Нет заявок</div>';
+                return;
+            }
+
+            container.innerHTML = appointmentsToShow.map(appointment => `
+                <div class="appointment-card" data-id="${appointment.id}">
+                    <div class="appointment-header">
+                        <h3><i class="fas fa-user"></i> ${appointment.client_name}</h3>
+                        <div class="appointment-actions">
+                            <button onclick="rescheduleAppointment(${appointment.id}, '${appointment.client_name}')"
+                                    class="btn-icon" title="Перенести">
+                                <i class="fas fa-calendar-alt"></i>
+                            </button>
+                            <button onclick="deleteAppointment(${appointment.id})"
+                                    class="btn-icon btn-danger" title="Удалить">
+                                <i class="fas fa-trash"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="appointment-details">
+                        <div class="detail">
+                            <i class="fas fa-scissors"></i>
+                            <span>${appointment.service_type}</span>
+                        </div>
+                        <div class="detail">
+                            <i class="fas fa-phone"></i>
+                            <span>${appointment.phone}</span>
+                        </div>
+                        <div class="detail">
+                            <i class="fas fa-calendar-day"></i>
+                            <span>${formatDate(appointment.appointment_date)}</span>
+                        </div>
+                        <div class="detail">
+                            <i class="fas fa-clock"></i>
+                            <span>${appointment.appointment_time}</span>
+                        </div>
+                        <div class="detail">
+                            <i class="fas fa-calendar-plus"></i>
+                            <span>Создано: ${formatDateTime(appointment.created_at)}</span>
+                        </div>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        // Фильтрация заявок по дате
+        function filterAppointments() {
+            const filterDate = document.getElementById('filterDate').value;
+
+            if (!filterDate) {
+                displayAppointments(appointments);
+                return;
+            }
+
+            const filtered = appointments.filter(app => app.appointment_date === filterDate);
+            displayAppointments(filtered);
+        }
+
+        // Сброс фильтра
+        function clearFilter() {
+            document.getElementById('filterDate').value = '';
+            displayAppointments(appointments);
+        }
+
+        // Обработка формы создания заявки
+        document.getElementById('appointmentForm').addEventListener('submit', async function(e) {
+            e.preventDefault();
+
+            const appointment = {
+                client_name: document.getElementById('clientName').value,
+                service_type: document.getElementById('serviceType').value,
+                phone: document.getElementById('phone').value,
+                appointment_date: document.getElementById('appointmentDate').value,
+                appointment_time: document.getElementById('appointmentTime').value
+            };
+
+            try {
+                const response = await fetch('/api/appointments', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify(appointment)
+                });
+
+                if (response.ok) {
+                    showMessage('Заявка успешно создана!', 'success');
+                    document.getElementById('appointmentForm').reset();
+
+                    // Сброс на значения по умолчанию
+                    const today = new Date().toISOString().split('T')[0];
+                    document.getElementById('appointmentDate').value = today;
+                    const nextHour = new Date();
+                    nextHour.setHours(nextHour.getHours() + 1);
+                    nextHour.setMinutes(0);
+                    document.getElementById('appointmentTime').value =
+                        nextHour.getHours().toString().padStart(2, '0') + ':00';
+
+                    loadAppointments();
+                } else {
+                    const error = await response.json();
+                    showMessage(`Ошибка: ${error.detail}`, 'error');
+                }
+            } catch (error) {
+                showMessage('Ошибка сети', 'error');
+            }
+        });
+
+        // Удаление заявки
+        async function deleteAppointment(id) {
+            if (!confirm('Вы уверены, что хотите удалить эту заявку?')) return;
+
+            try {
+                const response = await fetch(`/api/appointments/${id}`, {
+                    method: 'DELETE'
+                });
+
+                if (response.ok) {
+                    showMessage('Заявка удалена', 'success');
+                    loadAppointments();
+                } else {
+                    const error = await response.json();
+                    showMessage(`Ошибка: ${error.detail}`, 'error');
+                }
+            } catch (error) {
+                showMessage('Ошибка сети', 'error');
+            }
+        }
+
+        // Открытие модального окна для переноса
+        function rescheduleAppointment(id, clientName) {
+            selectedAppointmentId = id;
+            document.getElementById('selectedAppointmentInfo').textContent =
+                `#${id} - ${clientName}`;
+            document.getElementById('rescheduleModal').style.display = 'block';
+
+            // Установка минимальной даты на сегодня
+            const today = new Date().toISOString().split('T')[0];
+            document.getElementById('newDate').value = today;
+            document.getElementById('newDate').min = today;
+        }
+
+        // Подтверждение переноса
+        async function confirmReschedule() {
+            const newDate = document.getElementById('newDate').value;
+
+            if (!newDate) {
+                showMessage('Пожалуйста, выберите новую дату', 'error');
+                return;
+            }
+
+            try {
+                const response = await fetch(`/api/appointments/${selectedAppointmentId}/reschedule`, {
+                    method: 'PUT',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({ new_date: newDate })
+                });
+
+                if (response.ok) {
+                    showMessage('Заявка успешно перенесена', 'success');
+                    closeModal();
+                    loadAppointments();
+                } else {
+                    const error = await response.json();
+                    showMessage(`Ошибка: ${error.detail}`, 'error');
+                }
+            } catch (error) {
+                showMessage('Ошибка сети', 'error');
+            }
+        }
+
+        // Закрытие модального окна
+        function closeModal() {
+            document.getElementById('rescheduleModal').style.display = 'none';
+            selectedAppointmentId = null;
+        }
+
+        // Вспомогательные функции
+        function formatDate(dateString) {
+            const date = new Date(dateString);
+            return date.toLocaleDateString('ru-RU', {
+                weekday: 'short',
+                year: 'numeric',
+                month: 'long',
+                day: 'numeric'
+            });
+        }
+
+        function formatDateTime(dateTimeString) {
+            const date = new Date(dateTimeString);
+            return date.toLocaleString('ru-RU');
+        }
+
+        function showMessage(text, type) {
+            // Создаем или находим контейнер для сообщений
+            let messageContainer = document.getElementById('messageContainer');
+            if (!messageContainer) {
+                messageContainer = document.createElement('div');
+                messageContainer.id = 'messageContainer';
+                document.querySelector('.container').prepend(messageContainer);
+            }
+
+            const message = document.createElement('div');
+            message.className = `message message-${type}`;
+            message.innerHTML = `
+                <i class="fas fa-${type === 'success' ? 'check-circle' : 'exclamation-circle'}"></i>
+                ${text}
+            `;
+
+            messageContainer.appendChild(message);
+
+            // Автоматическое скрытие через 5 секунд
+            setTimeout(() => {
+                message.remove();
+                if (messageContainer.children.length === 0) {
+                    messageContainer.remove();
+                }
+            }, 5000);
+        }
+
+        // Закрытие модального окна при клике вне его
+        window.onclick = function(event) {
+            const modal = document.getElementById('rescheduleModal');
+            if (event.target === modal) {
+                closeModal();
+            }
+        }
+    </script>
+</body>
+</html>
